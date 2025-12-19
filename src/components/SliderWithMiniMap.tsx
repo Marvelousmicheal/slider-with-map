@@ -6,10 +6,22 @@ const slides = [1, 2, 3, 4, 5, 6];
 const SliderWithMiniMap = () => {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
+  const [isSliderDragging, setIsSliderDragging] = useState(false);
+  const [dragStart, setDragStart] = useState(0);
+  const [dragOffset, setDragOffset] = useState(0);
   const miniMapRef = useRef<HTMLDivElement | null>(null);
+  const sliderRef = useRef<HTMLDivElement | null>(null);
 
-  const slideWidth = 100 / 1.5; // Width percentage for each slide in the main slider
-  const translateX = -currentIndex * slideWidth;
+  const slideWidthPercent = 100 / 1.5; // Percentage for CSS
+
+  const getSlideWidthPixels = () => {
+    if (!sliderRef.current) return 0;
+    return sliderRef.current.offsetWidth / 1.5;
+  };
+
+  const translateX =
+    -currentIndex * slideWidthPercent -
+    (getSlideWidthPixels() ? (dragOffset / getSlideWidthPixels()) * 100 : 0);
   const viewportWidth = 30;
   const viewportPosition =
     (currentIndex / (slides.length - 1)) * (100 - viewportWidth);
@@ -34,43 +46,94 @@ const SliderWithMiniMap = () => {
     const rect = miniMapRef.current.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const percentage = Math.max(0, Math.min(1, x / rect.width));
-    const slideIndex = Math.round((percentage ) * (slides.length - 1));
+    const slideIndex = Math.round(percentage * (slides.length - 1));
     setCurrentIndex(Math.max(0, Math.min(slides.length - 1, slideIndex)));
   };
 
   const handleMiniMapDragEnd = () => {
-  
     setIsDragging(false);
   };
 
-  useEffect(()=>{
-    const handleMouseMove = (e: MouseEvent)=>{
-      if(isDragging){
+  const handleSliderDrag = (clientX: number) => {
+    if (!isSliderDragging || !sliderRef.current) return;
+
+    const diff = dragStart - clientX;
+    const slideWidth = sliderRef.current.offsetWidth / 1.5;
+    const newOffset = dragOffset + diff;
+
+    setDragOffset(newOffset);
+    setDragStart(clientX);
+  };
+
+  const handlesliderDragStart = (e: React.MouseEvent | React.TouchEvent) => {
+    setIsSliderDragging(true);
+    const clientX = "touches" in e ? e.touches[0].clientX : e.clientX;
+    setDragStart(clientX);
+  };
+
+  const handleSliderDragEnd = () => {
+    setIsSliderDragging(false);
+    const slideWidth = sliderRef.current!.offsetWidth / 1.5;
+    const newIndex = Math.round(
+      (currentIndex * slideWidth + dragOffset) / slideWidth
+    );
+    const clampedIndex = Math.max(0, Math.min(slides.length - 1, newIndex));
+    setCurrentIndex(clampedIndex);
+    setDragOffset(0);
+  };
+  useEffect(() => {
+    const handleMouseMove = (e: MouseEvent) => {
+      if (isDragging) {
         handleMiniMapDrag(e);
       }
-      
-    }
-    const handleMouseUp = () => {
-      if(isDragging){
-        handleMiniMapDragEnd()
+      if (isSliderDragging) {
+        handleSliderDrag(e.clientX);
       }
-    }
-    if(isDragging){
+    };
+    const handleTouchMove = (e: TouchEvent) => {
+      if (isSliderDragging) {
+        handleSliderDrag(e.touches[0].clientX);
+      }
+    };
+    const handleTouchEnd = () => {
+      if (isSliderDragging) {
+        handleSliderDragEnd();
+      }
+    };
+    const handleMouseUp = () => {
+      if (isDragging) {
+        handleMiniMapDragEnd();
+      }
+      if (isSliderDragging) {
+        handleSliderDragEnd();
+      }
+    };
+    if (isDragging || isSliderDragging) {
       window.addEventListener("mousemove", handleMouseMove);
       window.addEventListener("mouseup", handleMouseUp);
+      window.addEventListener("touchmove", handleTouchMove);
+      window.addEventListener("touchend", handleTouchEnd);
     }
-    return ()=>{
+    return () => {
       window.removeEventListener("mousemove", handleMouseMove);
       window.removeEventListener("mouseup", handleMouseUp);
-    }
-  },[isDragging])
+      window.removeEventListener("touchmove", handleTouchMove);
+      window.removeEventListener("touchend", handleTouchEnd);
+    };
+  }, [isDragging, isSliderDragging, dragOffset, dragStart]);
 
   return (
     <div className="w-full min-h-screen flex flex-col items-center justify-center gap-8 p-8 bg-background">
       <div className="w-full max-w-5xl ">
         {/* ================= MAIN SLIDER ================= */}
 
-        <div className="relative h-[400px] overflow-hidden mb-8 cursor-grab active:cursor-grabbing select-none">
+        <div
+          onTouchStart={handlesliderDragStart}
+          ref={sliderRef}
+          onMouseDown={handlesliderDragStart}
+          style={{ touchAction: "none" }}
+          className="relative h-[400px] overflow-hidden mb-8 cursor-grab active:cursor-grabbing select-none"
+        >
           <div
             className="flex h-full transition-transform duration-500 ease-out"
             style={{ transform: `translateX(${translateX}%)` }}
@@ -78,10 +141,12 @@ const SliderWithMiniMap = () => {
             {slides.map((slide) => (
               <div
                 key={slide}
-                style={{ minWidth: `${slideWidth}%` }}
+                style={{ minWidth: `${slideWidthPercent}%` }}
                 className="h-full flex items-center justify-center px-2 "
               >
-                <div className="w-full h-full rounded-[2px] bg-gray-200 flex items-center justify-center"></div>
+                <div className="w-full h-full rounded-[2px] bg-gray-200 flex items-center justify-center">
+                  {slide}
+                </div>
               </div>
             ))}
           </div>
@@ -159,6 +224,10 @@ const SliderWithMiniMap = () => {
             {/* Viewport Indicator */}
             <div
               onMouseDown={handleMiniMapDragStart}
+              onTouchStart={(e) => {
+                e.preventDefault();
+                setIsDragging(true);
+              }}
               className="absolute top-0 h-full bg-foreground/10 border-2 border-foreground/40 cursor-grab active:cursor-grabbing transition-all duration-500 rounded"
               style={{
                 left: `${viewportPosition}%`,
